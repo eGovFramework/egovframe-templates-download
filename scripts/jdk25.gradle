@@ -1,4 +1,7 @@
-// Boot 2.7's bootJar requires Gradle 8. Run its daemon on 21 and use the selected JDK for Java tasks.
+if (Runtime.version().feature() != 25) {
+    throw new GradleException("Expected JDK 25 for the Gradle daemon, got ${System.getProperty('java.version')}")
+}
+logger.lifecycle("Gradle ${gradle.gradleVersion} JVM: ${System.getProperty('java.version')}")
 allprojects {
     plugins.withId('io.spring.dependency-management') {
         dependencyManagement.dependencies {

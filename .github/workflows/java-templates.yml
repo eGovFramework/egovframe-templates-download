@@ -23,16 +23,16 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Set up the Gradle 8 daemon JDK
-        if: matrix.build == 'gradle' && matrix.java == 25
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+      - name: Set up Gradle for Boot 2.7 on JDK 25
+        if: matrix.build == 'gradle' && matrix.java == 25
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.9'
+          cache-disabled: true
       - name: Download the published 4.3.2 archives
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,16 +63,15 @@ jobs:
         if: matrix.build == 'gradle'
         run: |
           unzip -q archives/egovframe-msa-portal-backend.zip -d backend
-          args=()
+          cmd=(bash gradlew)
           if [[ '${{ matrix.java }}' == 25 ]]; then
-            args+=("-Dorg.gradle.java.home=$JAVA_HOME_21_X64" "-Porg.gradle.java.installations.paths=$JAVA_HOME")
-            args+=(-I "$PWD/scripts/jdk25.gradle")
+            cmd=(gradle -I "$PWD/scripts/jdk25.gradle")
           fi
           for service in backend/*/build.gradle; do
             echo "::group::$service"
             (
               cd "$(dirname "$service")"
-              bash gradlew "${args[@]}" build
+              "${cmd[@]}" build
               java -Djarmode=layertools -jar build/libs/*.jar list | grep -Fx application
             )
             echo '::endgroup::'

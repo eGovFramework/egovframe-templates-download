@@ -27,12 +27,12 @@ MSA 공통컴포넌트는 루트에서 `python3 "$TOOLS/prepare-maven.py" */pom.
 
 ### MSA 포털 백엔드
 
-Spring Boot 2.7의 `bootJar`는 Gradle 9에서 제거된 API를 사용합니다. Gradle 8.14.3 데몬에는 별도 JDK 21(`JAVA_HOME_21`)을 지정하고, 컴파일과 테스트에는 JDK 25 도구 체인을 사용합니다. 각 서비스에서 실행하세요.
+배포된 Gradle 8.14.3 래퍼는 JDK 25에서 빌드 스크립트를 읽지 못하고, Spring Boot 2.7의 `bootJar`는 Gradle 9에서 제거된 API를 사용합니다. 래퍼를 변경하지 않고 [Gradle 8.14.9](https://services.gradle.org/distributions/gradle-8.14.9-bin.zip)를 설치한 뒤 해당 `bin` 디렉터리를 `PATH` 앞에 추가하세요. 데몬과 컴파일러 모두 JDK 25를 사용합니다.
+
+[Gradle의 공식 JDK 25 지원](https://docs.gradle.org/current/userguide/compatibility.html#java_runtime)은 9.1.0부터입니다. 8.14.9는 이 배포본에 한해 CI에서 확인하는 조합입니다. 각 서비스 디렉터리에서 실행하세요.
 
 ```sh
-bash gradlew -Dorg.gradle.java.home="$JAVA_HOME_21" \
-  -Porg.gradle.java.installations.paths="$JAVA_HOME" \
-  -I "$TOOLS/jdk25.gradle" build
+gradle -I "$TOOLS/jdk25.gradle" build
 java -Djarmode=layertools -jar build/libs/*.jar list
 ```
 
