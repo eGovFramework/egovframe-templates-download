@@ -59,6 +59,32 @@ jobs:
             mvn -B -ntp -f "$pom" verify -DskipTests=false
             echo '::endgroup::'
           done
+      - name: Run packaged batch jobs and verify the exported customer credits
+        if: matrix.build == 'maven'
+        run: |
+          (
+            cd egovframe-boot-batch-db-commandline
+            java -jar target/*.jar
+            java -jar target/*.jar /egovframework/batch/context-commandline.xml mybatisToDelimitedJob
+          )
+          (
+            cd egovframe-boot-batch-file-commandline
+            java -jar target/*.jar
+          )
+          python3 - <<'PY'
+          import csv
+          from decimal import Decimal
+          from pathlib import Path
+
+          for source, credits in [('db', [100050] * 4), ('file', [10, 20, 30, 40])]:
+              path = Path(f'egovframe-boot-batch-{source}-commandline/target/test-outputs/csvOutput.csv')
+              with path.open(newline='', encoding='utf-8') as output:
+                  rows = [(name, Decimal(credit)) for name, credit in csv.reader(output)]
+              expected = [(f'customer{i}', credit + 5) for i, credit in enumerate(credits, 1)]
+              if rows != expected:
+                  raise SystemExit(f'{path}: expected {expected}, got {rows}')
+              print(f'{source}: {len(rows)} customer credits verified')
+          PY
       - name: Build Gradle services
         if: matrix.build == 'gradle'
         run: |
