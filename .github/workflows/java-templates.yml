@@ -23,6 +23,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Set up the Gradle 8 daemon JDK
+        if: matrix.build == 'gradle' && matrix.java == 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -45,28 +51,29 @@ jobs:
               -e 's|###URL###|https://example.org|g' "$name/pom.xml"
           done
           unzip -q archives/egovframe-msa-common-components.zip -d egovframe-msa-common-components
+          if [[ '${{ matrix.java }}' == 25 ]]; then
+            python3 scripts/prepare-maven.py egovframe-*/pom.xml egovframe-msa-common-components/*/pom.xml
+          fi
           for pom in egovframe-*/pom.xml; do
             echo "::group::$pom"
             mvn -B -ntp -f "$pom" verify -DskipTests=false
             echo '::endgroup::'
           done
-      - name: Set up Gradle for JDK 25
-        if: matrix.build == 'gradle' && matrix.java == 25
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: '9.1.0'
       - name: Build Gradle services
         if: matrix.build == 'gradle'
         run: |
           unzip -q archives/egovframe-msa-portal-backend.zip -d backend
+          args=()
+          if [[ '${{ matrix.java }}' == 25 ]]; then
+            args+=("-Dorg.gradle.java.home=$JAVA_HOME_21_X64" "-Porg.gradle.java.installations.paths=$JAVA_HOME")
+            args+=(-I "$PWD/scripts/jdk25.gradle")
+          fi
           for service in backend/*/build.gradle; do
             echo "::group::$service"
-            cd "$(dirname "$service")"
-            if [[ '${{ matrix.java }}' == 25 ]]; then
-              gradle build
-            else
-              bash gradlew build
-            fi
-            cd ../..
+            (
+              cd "$(dirname "$service")"
+              bash gradlew "${args[@]}" build
+              java -Djarmode=layertools -jar build/libs/*.jar list | grep -Fx application
+            )
             echo '::endgroup::'
           done

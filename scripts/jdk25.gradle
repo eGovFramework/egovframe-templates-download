@@ -1,0 +1,14 @@
+// Boot 2.7's bootJar requires Gradle 8. Run its daemon on 21 and use the selected JDK for Java tasks.
+allprojects {
+    plugins.withId('io.spring.dependency-management') {
+        dependencyManagement.dependencies {
+            dependency 'org.projectlombok:lombok:1.18.42'
+        }
+    }
+    plugins.withId('java') {
+        java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+        tasks.withType(JavaCompile).configureEach {
+            doFirst { logger.lifecycle("Compiler: ${javaCompiler.get().executablePath}") }
+        }
+    }
+}
