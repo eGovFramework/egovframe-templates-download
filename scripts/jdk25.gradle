@@ -1,0 +1,17 @@
+if (Runtime.version().feature() != 25) {
+    throw new GradleException("Expected JDK 25 for the Gradle daemon, got ${System.getProperty('java.version')}")
+}
+logger.lifecycle("Gradle ${gradle.gradleVersion} JVM: ${System.getProperty('java.version')}")
+allprojects {
+    plugins.withId('io.spring.dependency-management') {
+        dependencyManagement.dependencies {
+            dependency 'org.projectlombok:lombok:1.18.42'
+        }
+    }
+    plugins.withId('java') {
+        java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+        tasks.withType(JavaCompile).configureEach {
+            doFirst { logger.lifecycle("Compiler: ${javaCompiler.get().executablePath}") }
+        }
+    }
+}

@@ -1,0 +1,104 @@
+name: Java template builds
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21, 25]
+        build: [maven, gradle]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Set up Gradle for Boot 2.7 on JDK 25
+        if: matrix.build == 'gradle' && matrix.java == 25
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.9'
+          cache-disabled: true
+      - name: Download the published 4.3.2 archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v4.3.2 -R eGovFramework/egovframe-templates-download \
+            --pattern '*.zip' --pattern '*-pom.xml' --dir archives
+      - name: Build Maven templates
+        if: matrix.build == 'maven'
+        run: |
+          for pom in archives/*-pom.xml; do
+            name=$(basename "$pom" -pom.xml)
+            unzip -q "archives/$name.zip" -d "$name"
+            cmp "$pom" "$name/pom.xml"
+            sed -i -e 's/###GROUP_ID###/org.example/g' -e "s/###ARTIFACT_ID###/$name/g" \
+              -e 's/###VERSION###/1.0.0/g' -e "s/###NAME###/$name/g" \
+              -e 's|###URL###|https://example.org|g' "$name/pom.xml"
+          done
+          unzip -q archives/egovframe-msa-common-components.zip -d egovframe-msa-common-components
+          if [[ '${{ matrix.java }}' == 25 ]]; then
+            python3 scripts/prepare-maven.py egovframe-*/pom.xml egovframe-msa-common-components/*/pom.xml
+          fi
+          for pom in egovframe-*/pom.xml; do
+            echo "::group::$pom"
+            mvn -B -ntp -f "$pom" verify -DskipTests=false
+            echo '::endgroup::'
+          done
+      - name: Run packaged batch jobs and verify the exported customer credits
+        if: matrix.build == 'maven'
+        run: |
+          (
+            cd egovframe-boot-batch-db-commandline
+            java -jar target/*.jar
+            java -jar target/*.jar /egovframework/batch/context-commandline.xml mybatisToDelimitedJob
+          )
+          (
+            cd egovframe-boot-batch-file-commandline
+            java -jar target/*.jar
+          )
+          python3 - <<'PY'
+          import csv
+          from decimal import Decimal
+          from pathlib import Path
+
+          for source, credits in [('db', [100050] * 4), ('file', [10, 20, 30, 40])]:
+              path = Path(f'egovframe-boot-batch-{source}-commandline/target/test-outputs/csvOutput.csv')
+              with path.open(newline='', encoding='utf-8') as output:
+                  rows = [(name, Decimal(credit)) for name, credit in csv.reader(output)]
+              expected = [(f'customer{i}', credit + 5) for i, credit in enumerate(credits, 1)]
+              if rows != expected:
+                  raise SystemExit(f'{path}: expected {expected}, got {rows}')
+              print(f'{source}: {len(rows)} customer credits verified')
+          PY
+      - name: Build Gradle services
+        if: matrix.build == 'gradle'
+        run: |
+          unzip -q archives/egovframe-msa-portal-backend.zip -d backend
+          cmd=(bash gradlew)
+          if [[ '${{ matrix.java }}' == 25 ]]; then
+            cmd=(gradle -I "$PWD/scripts/jdk25.gradle")
+          fi
+          for service in backend/*/build.gradle; do
+            echo "::group::$service"
+            (
+              cd "$(dirname "$service")"
+              "${cmd[@]}" build
+              java -Djarmode=layertools -jar build/libs/*.jar list | grep -Fx application
+            )
+            echo '::endgroup::'
+          done
