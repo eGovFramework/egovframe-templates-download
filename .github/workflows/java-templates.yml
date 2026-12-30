@@ -1,0 +1,72 @@
+name: Java template builds
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21, 25]
+        build: [maven, gradle]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Download the published 4.3.2 archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v4.3.2 -R eGovFramework/egovframe-templates-download \
+            --pattern '*.zip' --pattern '*-pom.xml' --dir archives
+      - name: Build Maven templates
+        if: matrix.build == 'maven'
+        run: |
+          for pom in archives/*-pom.xml; do
+            name=$(basename "$pom" -pom.xml)
+            unzip -q "archives/$name.zip" -d "$name"
+            cmp "$pom" "$name/pom.xml"
+            sed -i -e 's/###GROUP_ID###/org.example/g' -e "s/###ARTIFACT_ID###/$name/g" \
+              -e 's/###VERSION###/1.0.0/g' -e "s/###NAME###/$name/g" \
+              -e 's|###URL###|https://example.org|g' "$name/pom.xml"
+          done
+          unzip -q archives/egovframe-msa-common-components.zip -d egovframe-msa-common-components
+          for pom in egovframe-*/pom.xml; do
+            echo "::group::$pom"
+            mvn -B -ntp -f "$pom" verify -DskipTests=false
+            echo '::endgroup::'
+          done
+      - name: Set up Gradle for JDK 25
+        if: matrix.build == 'gradle' && matrix.java == 25
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.1.0'
+      - name: Build Gradle services
+        if: matrix.build == 'gradle'
+        run: |
+          unzip -q archives/egovframe-msa-portal-backend.zip -d backend
+          for service in backend/*/build.gradle; do
+            echo "::group::$service"
+            cd "$(dirname "$service")"
+            if [[ '${{ matrix.java }}' == 25 ]]; then
+              gradle build
+            else
+              bash gradlew build
+            fi
+            cd ../..
+            echo '::endgroup::'
+          done
